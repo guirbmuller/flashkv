@@ -2,6 +2,7 @@ package com.sidhvik.flashkv.test;
 
 import com.sidhvik.flashkv.wal.WriteAheadLog;
 
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -21,6 +22,8 @@ public final class WALTest {
         payloadSizeLimit();
         tornTailIsIgnored();
         failedRecoveryLeavesLogAlone();
+        rotateWithReader();
+        reopeningPreservesRecords();
         rotateStartsFresh();
         sizeIncludesExistingLog();
     }
@@ -121,6 +124,44 @@ public final class WALTest {
                 assertTrue(e == failure, "propagate the original failure");
             }
             assertArrayEquals(before, Files.readAllBytes(path), "failed recovery preserves the log");
+        } finally {
+            Files.deleteIfExists(path);
+        }
+    }
+
+    private static void rotateWithReader() throws IOException {
+        Path path = Files.createTempFile("flashkv-wal", ".log");
+        try {
+            try (WriteAheadLog wal = new WriteAheadLog(path)) {
+                wal.append("old", new byte[]{1});
+                try (FileInputStream reader = new FileInputStream(path.toFile())) {
+                    wal.rotate();
+                    assertEquals(0L, Files.size(path), "empty log after rotation");
+                    assertEquals(-1, reader.read(), "the existing file was truncated");
+                }
+                wal.append("new", new byte[]{2});
+            }
+            List<String> keys = new ArrayList<>();
+            WriteAheadLog.replay(path, (key, value) -> keys.add(key));
+            assertEquals(List.of("new"), keys, "writes continue after rotation");
+        } finally {
+            Files.deleteIfExists(path);
+        }
+    }
+
+    private static void reopeningPreservesRecords() throws IOException {
+        Path path = Files.createTempFile("flashkv-wal", ".log");
+        try {
+            try (WriteAheadLog wal = new WriteAheadLog(path)) {
+                wal.append("first", new byte[]{1});
+                wal.append("second", null);
+            }
+            try (WriteAheadLog wal = new WriteAheadLog(path)) {
+                assertEquals(Files.size(path), wal.sizeBytes(), "opening keeps the log");
+            }
+            List<String> keys = new ArrayList<>();
+            WriteAheadLog.replay(path, (key, value) -> keys.add(key));
+            assertEquals(List.of("first", "second"), keys, "reopen preserves unflushed records");
         } finally {
             Files.deleteIfExists(path);
         }

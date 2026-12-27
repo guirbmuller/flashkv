@@ -10,6 +10,7 @@ import java.io.EOFException;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -147,9 +148,13 @@ public final class WriteAheadLog implements Closeable {
      * covers has been durably flushed to an SSTable.
      */
     public void rotate() throws IOException {
-        out.close();
-        Files.deleteIfExists(path);
-        openForAppend();
+        // Windows can deny deletion while a backup reader holds the file open.
+        // Leave the append stream usable even if truncation fails.
+        out.flush();
+        try (RandomAccessFile log = new RandomAccessFile(path.toFile(), "rw")) {
+            log.setLength(0);
+            sizeBytes = 0;
+        }
     }
 
     public long sizeBytes() {
