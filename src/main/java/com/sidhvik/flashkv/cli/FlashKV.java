@@ -5,6 +5,7 @@ import com.sidhvik.flashkv.engine.LSMEngine;
 
 import java.io.InputStream;
 import java.io.PrintStream;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
@@ -34,13 +35,22 @@ public final class FlashKV {
             """;
 
     public static void main(String[] args) throws Exception {
-        int exitCode = run(args, System.in, System.out, System.err);
+        Charset charset = StandardCharsets.UTF_8;
+        if (System.getProperty("os.name", "").startsWith("Windows") && System.console() != null) {
+            charset = System.console().charset();
+        }
+        int exitCode = run(args, System.in, System.out, System.err, charset);
         if (exitCode != 0) {
             System.exit(exitCode);
         }
     }
 
     public static int run(String[] args, InputStream in, PrintStream out, PrintStream err) throws Exception {
+        return run(args, in, out, err, StandardCharsets.UTF_8);
+    }
+
+    public static int run(String[] args, InputStream in, PrintStream out, PrintStream err,
+                          Charset charset) throws Exception {
         if (args.length > 1) {
             err.print(USAGE_MESSAGE);
             return 1;
@@ -70,7 +80,7 @@ public final class FlashKV {
         try (engine) {
             out.println("FlashKV ready at " + dir.toAbsolutePath());
             out.println("Type 'help' to see available commands.");
-            Scanner scanner = new Scanner(in);
+            Scanner scanner = new Scanner(in, charset);
             while (scanner.hasNextLine()) {
                 String line = scanner.nextLine().trim();
                 if (line.isEmpty()) {

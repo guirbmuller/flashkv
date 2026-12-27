@@ -119,6 +119,8 @@ Sidhvik
 
 Maven users: `mvn package` runs the same `TestRunner` in its own JVM during the `test` phase (via `exec-maven-plugin`). If a test fails, the build fails and no jar is produced. When the tests pass, it produces a runnable jar. The plugin is a build-time dependency only; FlashKV has no runtime dependency.
 
+On Windows, the REPL reads the console code page. Run `chcp 65001` before starting it for characters outside your code page (for example, Hindi). Files and pipes use UTF-8.
+
 ## Engine configuration
 
 `LSMEngine.open(dir)` uses the defaults below. To change them, pass an `LSMEngine.Config` to `LSMEngine.open(dir, config)`. A null config or any setting below its minimum value causes `open` to throw `IllegalArgumentException` before creating the store directory. All settings must be at least 1, except `walFlushBytes`, which also accepts 0.

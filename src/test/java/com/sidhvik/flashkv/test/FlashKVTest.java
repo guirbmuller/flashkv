@@ -7,6 +7,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.PrintStream;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -19,6 +20,8 @@ import java.util.stream.Stream;
 public final class FlashKVTest {
 
     public static void run() throws Exception {
+        testConsoleEncoding();
+        testPipedUtf8();
         testHelpOptions();
         testHelpDoesNotCreateDirectory();
         testInvalidArgumentsPrintUsageAndFail();
@@ -35,6 +38,41 @@ public final class FlashKVTest {
         testValidFlow();
         testQuotedKeys();
         testPutPreservesValue();
+    }
+
+    private static void testConsoleEncoding() throws Exception {
+        Path dir = Files.createTempDirectory("flashkv-console");
+        Charset charset = Charset.forName("IBM437");
+        byte[] input = "put café 1\nput cafè 2\nexit\n".getBytes(charset);
+        try (PrintStream out = new PrintStream(new ByteArrayOutputStream())) {
+            Asserts.assertEquals(0, FlashKV.run(new String[]{dir.toString()}, new ByteArrayInputStream(input),
+                    out, out, charset), "console run");
+            try (LSMEngine engine = LSMEngine.open(dir)) {
+                Asserts.assertArrayEquals(new byte[]{'1'}, engine.get("café"), "acute accent");
+                Asserts.assertArrayEquals(new byte[]{'2'}, engine.get("cafè"), "grave accent");
+            }
+        } finally {
+            deleteRecursively(dir);
+        }
+    }
+
+    private static void testPipedUtf8() throws Exception {
+        Path dir = Files.createTempDirectory("flashkv-pipe");
+        try {
+            Process process = new ProcessBuilder(javaExecutable(), "-cp", absoluteClassPath(),
+                    FlashKV.class.getName(), dir.toString()).redirectErrorStream(true).start();
+            try (var input = process.getOutputStream()) {
+                input.write("put café हिन्दी\nexit\n".getBytes(StandardCharsets.UTF_8));
+            }
+            process.getInputStream().readAllBytes();
+            Asserts.assertEquals(0, process.waitFor(), "UTF-8 pipe");
+            try (LSMEngine engine = LSMEngine.open(dir)) {
+                Asserts.assertArrayEquals("हिन्दी".getBytes(StandardCharsets.UTF_8),
+                        engine.get("café"), "store the original UTF-8 bytes");
+            }
+        } finally {
+            deleteRecursively(dir);
+        }
     }
 
     private static void testHelpOptions() throws Exception {
