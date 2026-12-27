@@ -19,6 +19,7 @@ public final class SSTableTest {
     private static final int ENTRIES = 5_000;
 
     public static void run() throws IOException {
+        manyIndexBlocks();
         Path path = Files.createTempFile("flashkv-sstable", ".db");
 
         List<Entry> entries = new ArrayList<>();
@@ -70,6 +71,25 @@ public final class SSTableTest {
             assertEquals(100, rangeCount, "range [1000..1099] size");
         }
         Files.delete(path);
+    }
+
+    private static void manyIndexBlocks() throws IOException {
+        Path path = Files.createTempFile("flashkv-many-blocks", ".db");
+        int count = 16 * 4096;
+        try {
+            var entries = java.util.stream.IntStream.range(0, count)
+                    .mapToObj(i -> new Entry(key(i), value(i)));
+            SSTableWriter.write(path, entries.iterator(), count);
+            try (SSTableReader table = SSTableReader.open(path, 1)) {
+                for (int block : new int[]{0, 1, 937, 2048, 4095}) {
+                    int first = block * 16;
+                    assertArrayEquals(value(first), table.get(key(first)).value(), "first in " + block);
+                    assertArrayEquals(value(first + 15), table.get(key(first + 15)).value(), "last in " + block);
+                }
+            }
+        } finally {
+            Files.deleteIfExists(path);
+        }
     }
 
     private static String key(int n) {

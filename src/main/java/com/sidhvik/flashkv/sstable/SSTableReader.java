@@ -68,15 +68,29 @@ public final class SSTableReader implements Closeable {
                 throw new IOException("Bad SSTable magic in " + path);
             }
 
+            if (indexOffset < 0 || bloomOffset < indexOffset || bloomOffset > length - FOOTER_BYTES
+                    || bloomOffset - indexOffset > Integer.MAX_VALUE) {
+                throw new IOException("Invalid SSTable index bounds in " + path);
+            }
             file.seek(indexOffset);
-            int indexSize = file.readInt();
+            byte[] indexBytes = new byte[(int) (bloomOffset - indexOffset)];
+            file.readFully(indexBytes);
+            DataInputStream index = new DataInputStream(new ByteArrayInputStream(indexBytes));
+            int indexSize = index.readInt();
+            if (indexSize < 0 || indexSize > index.available() / (Integer.BYTES + Long.BYTES)) {
+                throw new IOException("Invalid SSTable index size in " + path);
+            }
             String[] indexKeys = new String[indexSize];
             long[] indexOffsets = new long[indexSize];
             for (int i = 0; i < indexSize; i++) {
-                byte[] keyBytes = new byte[file.readInt()];
-                file.readFully(keyBytes);
+                int keyLength = index.readInt();
+                if (keyLength < 0 || keyLength > index.available() - Long.BYTES) {
+                    throw new IOException("Invalid SSTable index key length in " + path);
+                }
+                byte[] keyBytes = new byte[keyLength];
+                index.readFully(keyBytes);
                 indexKeys[i] = new String(keyBytes, StandardCharsets.UTF_8);
-                indexOffsets[i] = file.readLong();
+                indexOffsets[i] = index.readLong();
             }
 
             file.seek(bloomOffset);
