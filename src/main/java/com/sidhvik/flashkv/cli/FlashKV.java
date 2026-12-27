@@ -24,6 +24,7 @@ public final class FlashKV {
               get <key>          - Retrieve a value
               del <key>          - Delete a key
               scan <from> <to>   - Scan a key range
+              prefix <p>         - List keys starting with p ("" for all keys)
               stats              - Show database statistics
               flush              - Flush memtable
               compact            - Compact storage
@@ -159,14 +160,23 @@ public final class FlashKV {
                 engine.delete(parsed.key());
                 out.println("ok");
             }
-            case "scan" -> {
+            case "scan", "prefix" -> {
                 ParsedKey from = parseKey(parts.length < 2 ? "" : parts[1]);
-                ParsedKey to = from == null ? null : parseKey(from.rest());
-                if (to == null || !to.rest().isEmpty()) {
-                    out.println("Usage: scan <from> <to>");
-                    break;
+                List<Entry> entries;
+                if (command.equals("prefix")) {
+                    if (from == null || !from.rest().isEmpty()) {
+                        out.println("Usage: prefix <p>");
+                        break;
+                    }
+                    entries = engine.scanPrefix(from.key());
+                } else {
+                    ParsedKey to = from == null ? null : parseKey(from.rest());
+                    if (to == null || !to.rest().isEmpty()) {
+                        out.println("Usage: scan <from> <to>");
+                        break;
+                    }
+                    entries = engine.scan(from.key(), to.key());
                 }
-                List<Entry> entries = engine.scan(from.key(), to.key());
                 for (Entry entry : entries) {
                     out.println(entry.key() + " = " + new String(entry.value(), StandardCharsets.UTF_8));
                 }

@@ -33,6 +33,12 @@ public final class FlashKVTest {
         testUnknownCommandSuggestsHelp();
         testExitAndQuit();
         testValidFlow();
+        withEngine((engine, out, buffer) -> {
+            FlashKV.execute(engine, "put \"a b\" hello", out);
+            FlashKV.execute(engine, "prefix \"a \"", out);
+            Asserts.assertTrue(buffer.toString(StandardCharsets.UTF_8).contains("a b = hello"),
+                    "prefix supports quoted spaces");
+        });
         testQuotedKeys();
         testPutPreservesValue();
     }
@@ -197,6 +203,8 @@ public final class FlashKVTest {
                     {"get   ", "Usage: get <key>"},
                     {"del", "Usage: del <key>"},
                     {"del   ", "Usage: del <key>"},
+                    {"prefix", "Usage: prefix <p>"},
+                    {"prefix a b", "Usage: prefix <p>"},
                     {"scan", "Usage: scan <from> <to>"},
                     {"scan apple", "Usage: scan <from> <to>"},
                     {"scan   ", "Usage: scan <from> <to>"},
@@ -256,6 +264,7 @@ public final class FlashKVTest {
             Asserts.assertTrue(output.contains("put <key> <value>"), "missing put usage");
             Asserts.assertTrue(output.contains("get <key>"), "missing get usage");
             Asserts.assertTrue(output.contains("del <key>"), "missing del usage");
+            Asserts.assertTrue(output.contains("prefix <p>"), "missing prefix usage");
             Asserts.assertTrue(output.contains("scan <from> <to>"), "missing scan usage");
             Asserts.assertTrue(output.contains("help"), "missing help command");
             Asserts.assertTrue(output.contains("exit / quit"), "missing exit/quit command");

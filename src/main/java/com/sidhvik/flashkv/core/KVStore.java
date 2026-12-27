@@ -44,4 +44,6 @@ public interface KVStore extends Closeable {
      *                                  or contains an unpaired surrogate
      */
     List<Entry> scan(String from, String to) throws IOException;
+    /** Ordered, live entries whose key starts with prefix. An empty prefix matches all keys. */
+    List<Entry> scanPrefix(String prefix) throws IOException;
 }

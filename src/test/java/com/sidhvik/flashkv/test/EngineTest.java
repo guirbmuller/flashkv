@@ -38,6 +38,7 @@ public final class EngineTest {
         compactingSingleTableDropsTombstones();
         compactionKeepsNoEmptyTable();
         compactingCleanSingleTableLeavesItAlone();
+        prefixMergesAllLayers();
         scanMergesAllLayers();
         directoryLockRejectsSecondEngine();
         failedCloseReleasesLockAndRecoversData();
@@ -819,6 +820,34 @@ public final class EngineTest {
         out.writeInt(badMagic ? 0 : com.sidhvik.flashkv.sstable.SSTableWriter.MAGIC);
         out.flush();
         return bytes.toByteArray();
+    }
+
+    private static void prefixMergesAllLayers() throws IOException {
+        Path dir = tempDir();
+        String prefix = "user:\uffff";
+        try (LSMEngine engine = LSMEngine.open(dir)) {
+            assertRejectsIllegalArg(() -> engine.scanPrefix(null), "prefix", "null prefix");
+            assertRejectsIllegalArg(() -> engine.scanPrefix("\ud800"), "prefix", "invalid prefix");
+            engine.put("a", new byte[]{0});
+            engine.put(prefix, new byte[]{1});
+            engine.put(prefix + "x", new byte[]{2});
+            engine.flush();
+            engine.put(prefix + "z", new byte[]{3});
+            engine.put(prefix, new byte[]{4});
+            engine.flush();
+            engine.delete(prefix + "x");
+            engine.put(prefix + "b", new byte[]{5});
+            engine.put("v", new byte[]{6});
+            List<Entry> matches = engine.scanPrefix(prefix);
+            assertEquals(List.of(new Entry(prefix, new byte[]{4}), new Entry(prefix + "b", new byte[]{5}),
+                    new Entry(prefix + "z", new byte[]{3})), matches, "ordered matches");
+            matches.get(1).value()[0] = 99;
+            assertArrayEquals(new byte[]{5}, engine.get(prefix + "b"), "independent copy");
+            assertEquals(5, engine.scanPrefix("").size(), "all live keys");
+            assertTrue(engine.scanPrefix("absent").isEmpty(), "no matches");
+        } finally {
+            deleteRecursively(dir);
+        }
     }
 
     private static void scanMergesAllLayers() throws IOException {
