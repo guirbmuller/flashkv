@@ -19,6 +19,7 @@ public final class WALTest {
     public static void run() throws IOException {
         appendAndReplay();
         payloadSizeLimit();
+        damagedMiddleRecordStopsReplay();
         tornTailIsIgnored();
         failedRecoveryLeavesLogAlone();
         rotateStartsFresh();
@@ -73,6 +74,33 @@ public final class WALTest {
             List<String> keys = new ArrayList<>();
             WriteAheadLog.replay(path, (key, bytes) -> keys.add(key));
             assertEquals(List.of("é", "later"), keys, "replay at the limit and after rejection");
+        } finally {
+            Files.deleteIfExists(path);
+        }
+    }
+
+    private static void damagedMiddleRecordStopsReplay() throws IOException {
+        Path path = Files.createTempFile("flashkv-wal", ".log");
+        try {
+            int start;
+            int end;
+            try (WriteAheadLog wal = new WriteAheadLog(path)) {
+                wal.append("first", new byte[]{1});
+                wal.append("second", null);
+                start = Math.toIntExact(wal.sizeBytes());
+                wal.append("damaged", new byte[]{2, 3});
+                end = Math.toIntExact(wal.sizeBytes());
+                wal.append("later", new byte[]{4});
+            }
+            byte[] intact = Files.readAllBytes(path);
+            for (int i = start; i < end; i++) {
+                byte[] copy = intact.clone();
+                copy[i] ^= 1;
+                Files.write(path, copy);
+                List<String> keys = new ArrayList<>();
+                WriteAheadLog.replay(path, (key, value) -> keys.add(key));
+                assertEquals(List.of("first", "second"), keys, "stop at damage in byte " + i);
+            }
         } finally {
             Files.deleteIfExists(path);
         }
