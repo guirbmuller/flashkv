@@ -1,0 +1,37 @@
+name: Independent regression tests
+on:
+  push:
+    branches: [checks/regressions]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Fetch the exact changes
+        run: |
+          git init -q
+          git fetch --no-tags --depth=2 https://github.com/guirbmuller/flashkv.git 904e44202faf25a4851fd57613aaf6c550f3fad9 49a998f169b8b17717a65e07b4dba1e316a71f97 e5ef337b279fc7d65fb5c5f77d9f8b3e3328aee4
+      - name: Select Java 21
+        run: echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH" 
+      - name: Check each change on its own
+        shell: bash
+        run: |
+          failed=0
+          for pair in 33-904e44202faf25a4851fd57613aaf6c550f3fad9 34-49a998f169b8b17717a65e07b4dba1e316a71f97 35-e5ef337b279fc7d65fb5c5f77d9f8b3e3328aee4; do
+            i=$(echo "$pair" | cut -d- -f1)
+            sha=$(echo "$pair" | cut -d- -f2)
+            echo "::group::Change $i $sha"
+            git worktree add --quiet --detach "$RUNNER_TEMP/patch$i" "$sha"
+            pushd "$RUNNER_TEMP/patch$i"
+            git diff --check HEAD^ HEAD
+            javac -version
+            javac -d out $(find src -name '*.java')
+            java -cp out com.sidhvik.flashkv.test.TestRunner > "$RUNNER_TEMP/result$i" 2>&1 && pass=yes || { failed=1; pass=no; cat "$RUNNER_TEMP/result$i"; }
+            tail -n 14 "$RUNNER_TEMP/result$i"
+            echo "Change $i tests=$pass" 
+            echo "::endgroup::"
+            popd
+          done
+          exit "$failed"
