@@ -56,7 +56,7 @@ Every write the engine ever performs is sequential. That is why Cassandra can in
 | Memtable | **Skip list** (probabilistic, 16 levels, P=0.5) | O(log n) insert/lookup, sorted iteration for free | Writes buffer in sorted order so a flush is a single sequential stream |
 | Per-table membership | **Bloom filter** (Murmur3 + Kirsch-Mitzenmacher double hashing, 10 bits/key, k=7) | O(k), <1% false positives, zero false negatives | A read skips entire files without any I/O — the 5× speedup on misses in the benchmark |
 | Hashing | **MurmurHash3 (x86_32)** | O(len) | Uniform bit distribution for the bloom filter |
-| SSTable lookup | **Sparse index + binary search** | O(log n/16) + ≤16-entry scan | Index one key per block: tiny memory footprint, near-direct disk access |
+| SSTable lookup | **Sparse index + binary search** | O(log blocks) + ≤16-entry scan | Index one key per block: tiny memory footprint, near-direct disk access |
 | Compaction & scans | **K-way merge with min-heap** | O(N log k) | Merges k sorted runs; recency ordering makes newest version win and lets tombstones shadow older data |
 | Read cache | **Hand-rolled LRU** (HashMap + intrusive doubly linked list, sentinels) | O(1) get/put/evict | Hot keys never touch the memtable or disk |
 | Durability | **Write-ahead log** with CRC32-framed records | O(1) append | Crash mid-write? Replay restores every record before the torn one and stops there |
@@ -79,14 +79,14 @@ Known limits:
 ```
 ┌────────────────────────────────────────────┐
 │ data block:   [keyLen][key][valLen][val]…  │  valLen == -1 → tombstone
-│ index block:  every 16th key + offset      │
+│ index block:  first key + offset per block │
 │ bloom block:  serialized filter            │
 │ footer:       indexOffset · bloomOffset ·  │
 │               entryCount · magic           │
 └────────────────────────────────────────────┘
 ```
 
-A reader loads only the sparse index (every 16th key) and the bloom filter into memory; data stays on disk until a lookup proves it is needed.
+A reader loads only the sparse index (one key per block) and the bloom filter into memory; data stays on disk until a lookup proves it is needed.
 
 ## Build & run
 
@@ -139,7 +139,7 @@ For large byte counts, use a `long` literal. For example, `4L << 30` gives 4 GiB
 - **Durability vs. throughput** — the WAL is flushed to the OS on every write, without fsync or batching. Surviving a power cut needs an fsync per write, and group commit to pay for it.
 - **Size-tiered, full compaction** — merging *all* tables at once is when dropping tombstones is provably safe (no older layer can resurrect a deleted key). Leveled compaction (RocksDB-style) trades this simplicity for lower space amplification.
 - **Coarse-grained locking** — one lock on the engine. Correct and simple; the production path is sharded memtables + immutable-memtable handoff + background compaction threads.
-- **Sparse index granularity (16)** — classic space/time knob: 16× less index memory for ≤16 extra entry reads per lookup.
+- **Sparse index granularity** — start a new block after 16 entries or once the block reaches 4 KiB, whichever comes first. A record stays whole, so it may push its block past 4 KiB. Large values use more index entries to reduce read amplification. Old tables remain readable.
 
 ## Roadmap
 

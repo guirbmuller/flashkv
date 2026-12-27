@@ -25,7 +25,7 @@ import java.util.List;
  * File layout:
  *   data block   — entries in key order: [keyLen][key][valLen][val]
  *                  (valLen == -1 encodes a tombstone)
- *   index block  — every SPARSE_EVERY-th key with its file offset
+ *   index block  — first key and file offset of each block (16 entries or 4 KiB)
  *   bloom block  — serialized bloom filter over all keys
  *   footer       — [indexOffset:long][bloomOffset:long][entryCount:int][magic:int]
  *
@@ -36,6 +36,7 @@ public final class SSTableWriter {
 
     public static final int MAGIC = 0xF1A5_4B01;
     public static final int SPARSE_EVERY = 16;
+    private static final int BLOCK_BYTES = 4096;
     public static final int BITS_PER_KEY = 10;
     /** Ending of a table that is still being written. Such a file is never read. */
     public static final String TEMP_SUFFIX = ".tmp";
@@ -113,11 +114,16 @@ public final class SSTableWriter {
             DataOutputStream out = new DataOutputStream(counting);
 
             int count = 0;
+            int blockStart = 0;
+            long blockOffset = 0;
             while (entries.hasNext()) {
                 Entry entry = entries.next();
-                if (count % SPARSE_EVERY == 0) {
+                long offset = counting.bytesWritten();
+                if (count == 0 || count - blockStart >= SPARSE_EVERY || offset - blockOffset >= BLOCK_BYTES) {
                     indexKeys.add(entry.key());
-                    indexOffsets.add(counting.bytesWritten());
+                    indexOffsets.add(offset);
+                    blockStart = count;
+                    blockOffset = offset;
                 }
                 byte[] keyBytes = entry.key().getBytes(StandardCharsets.UTF_8);
                 out.writeInt(keyBytes.length);

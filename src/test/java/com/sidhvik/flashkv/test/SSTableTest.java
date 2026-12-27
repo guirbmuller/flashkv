@@ -6,6 +6,7 @@ import com.sidhvik.flashkv.sstable.SSTableReader;
 import com.sidhvik.flashkv.sstable.SSTableWriter;
 
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,6 +20,9 @@ public final class SSTableTest {
     private static final int ENTRIES = 5_000;
 
     public static void run() throws IOException {
+        checkSparseIndex(100, 5);
+        checkSparseIndex(10_000, 65);
+        checkSparseIndex(4096 - 8 - key(0).length(), 65);
         Path path = Files.createTempFile("flashkv-sstable", ".db");
 
         List<Entry> entries = new ArrayList<>();
@@ -70,6 +74,31 @@ public final class SSTableTest {
             assertEquals(100, rangeCount, "range [1000..1099] size");
         }
         Files.delete(path);
+    }
+
+    private static void checkSparseIndex(int size, int expected) throws IOException {
+        Path path = Files.createTempFile("flashkv-index", ".db");
+        try {
+            List<Entry> rows = new ArrayList<>();
+            for (int i = 0; i < 65; i++) {
+                byte[] bytes = new byte[size];
+                bytes[0] = (byte) i;
+                rows.add(new Entry(key(i), bytes));
+            }
+            SSTableWriter.write(path, rows.iterator(), rows.size());
+            try (SSTableReader table = SSTableReader.open(path, 1)) {
+                for (Entry row : rows) {
+                    assertArrayEquals(row.value(), table.get(row.key()).value(), row.key());
+                }
+            }
+            try (RandomAccessFile file = new RandomAccessFile(path.toFile(), "r")) {
+                file.seek(file.length() - 24);
+                file.seek(file.readLong());
+                assertEquals(expected, file.readInt(), "index entries for " + size + "-byte values");
+            }
+        } finally {
+            Files.deleteIfExists(path);
+        }
     }
 
     private static String key(int n) {
