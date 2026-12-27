@@ -14,6 +14,7 @@ public final class TestRunner {
         Map<String, TestCase> tests = new LinkedHashMap<>();
         tests.put("EntryTest", EntryTest::run);
         tests.put("SkipListTest", SkipListTest::run);
+        tests.put("MergedIteratorTest", MergedIteratorTest::run);
         tests.put("BloomFilterTest", BloomFilterTest::run);
         tests.put("LRUCacheTest", LRUCacheTest::run);
         tests.put("WALTest", WALTest::run);
