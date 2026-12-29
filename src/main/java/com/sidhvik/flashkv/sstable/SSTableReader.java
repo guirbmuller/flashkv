@@ -24,8 +24,9 @@ import java.util.NoSuchElementException;
  * (the data block stays on disk). A point lookup is:
  *
  *   1. Bloom filter check — O(k), rejects ~99% of absent keys with no I/O.
- *   2. Binary search of the sparse index — O(log(n / SPARSE_EVERY)).
- *   3. One block read + linear scan of at most SPARSE_EVERY entries.
+ *   2. Binary search of the sparse index — O(log(number of blocks)).
+ *   3. One block read + linear scan of at most SPARSE_EVERY entries. New tables
+ *      also finish a block once its encoded size reaches 4 KiB.
  */
 public final class SSTableReader implements Closeable {
 
